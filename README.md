@@ -9,7 +9,7 @@ On-device speech-to-text for this PC's audio and microphone, with an optional Me
 
 ## Overview
 
-Live Transcriber captures PC and call audio (WASAPI loopback) and/or the default room microphone, transcribes speech locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), and shows a live transcript in its own Microsoft Edge window (or the system browser if Edge is not available). A private server listens on `127.0.0.1` only (default port `48241`). Speech recognition is English-only.
+Live Transcriber captures PC and call audio (WASAPI loopback) and/or the default room microphone, transcribes speech locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), and shows a live transcript in its own Microsoft Edge window (or the system browser if Edge is not available). A private server listens on `127.0.0.1` only (default port `48241`). Speech recognition handles English and Spanish (auto-detect by default, or pick one in the app). The default CPU model `small.en` is English-only, so Spanish speech needs the GPU model (`large-v3-turbo`) or a multilingual CPU model, for example `TX_CPU_MODEL=small`.
 
 Transcription uses the GPU when CUDA is available (`large-v3-turbo`, float16) and falls back to the CPU (`small.en`, int8). If a GPU error occurs mid-session, the app switches to the CPU model and keeps recording.
 
@@ -19,7 +19,8 @@ Transcription uses the GPU when CUDA is available (`large-v3-turbo`, float16) an
 - **Meeting mode** — Record call audio and the room microphone together (`Ctrl+M`).
 - **On-device models** — GPU when available, with an automatic mid-session switch to the CPU model if CUDA fails.
 - **Vocabulary** — Optional comma-separated names and terms used as Whisper hotwords on the next sentence.
-- **Meeting Notetaker (optional, on by default)** — Builds structured notes (title, summary, key points, decisions, action items and questions) from the transcript. It can call an OpenAI-compatible endpoint (OpenRouter by default) on a timer while you record, and again when you stop. If the model is unavailable, a local outline is used instead. You can also generate, copy or export notes by hand.
+- **Meeting Notetaker (optional, on by default)** — Builds structured notes (title, summary, key points, decisions, action items and questions) from the transcript with a **local Ollama model on this PC** (default `hermes3:8b`, with `qwen2.5:3b` as a backup). Long sessions are summarized in parts and merged, answers are parsed forgivingly, and a failed call is retried once. OpenRouter is an optional cloud fallback. If no model is available, a local outline is used. Notes come out in the transcript's language (English or Spanish) unless you pick one.
+- **Action items to Work To-Do** — `Alt+T` (or the button) sends the notes' action items to [Work To-Do](https://github.com/asjames18/work-todo) as tasks. Sending twice never duplicates them.
 - **Session history** — Browse past sessions, copy the transcript, and export Markdown or plain text.
 - **Keyboard shortcuts** — Start and stop, source toggles, export, notes and more. Press `?` in the app for the full list. A suggested desktop shortcut is `Ctrl+Alt+L`.
 
@@ -35,14 +36,14 @@ Transcription uses the GPU when CUDA is available (`large-v3-turbo`, float16) an
 
 The installer is the supported way to install Live Transcriber:
 
-- [Latest GitHub release](https://github.com/asjames18/live-transcriber/releases/latest) — `LiveTranscriber-Setup-2.1.0.zip`
+- [Latest GitHub release](https://github.com/asjames18/live-transcriber/releases/latest) — `LiveTranscriber-Setup-2.2.0.zip`
 - [melanatedintech.com/apps](https://melanatedintech.com/apps)
 
-Current release: **2.1.0**. The zip is 87 KB. The first install also downloads the speech engine and Whisper model (see below). Tested on Windows 11.
+Current release: **2.2.0**. The zip is 98 KB. The first install also downloads the speech engine and Whisper model (see below). Tested on Windows 11.
 
 ## Install
 
-1. Download `LiveTranscriber-Setup-2.1.0.zip` and open it.
+1. Download `LiveTranscriber-Setup-2.2.0.zip` and open it.
 2. Double-click `Install-LiveTranscriber.cmd`. If you run it from inside the zip, it unpacks itself first. Extracting the zip first also works.
 3. If Windows SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. The installer is not code-signed.
 4. The installer asks before it downloads anything, then can set up:
@@ -61,19 +62,19 @@ To uninstall, double-click `Uninstall-LiveTranscriber.cmd` or use **Start menu >
 
 ## Verify the SHA-256
 
-The SHA-256 of `LiveTranscriber-Setup-2.1.0.zip` is:
+The SHA-256 of `LiveTranscriber-Setup-2.2.0.zip` is:
 
 ```
-ed2c4fa04b9a7da3d938548710a8faca038f191a6cd4574268b1a66d1ed60232
+3fda2475b3ad4362d5806f2b310bf8619a10968958a2cdfb0c6dd319c604ae2e
 ```
 
 On Windows, open Command Prompt in the folder that contains the zip and run:
 
 ```bat
-certutil -hashfile LiveTranscriber-Setup-2.1.0.zip SHA256
+certutil -hashfile LiveTranscriber-Setup-2.2.0.zip SHA256
 ```
 
-The hash should match the value above and the `LiveTranscriber-Setup-2.1.0.zip.sha256` file attached to the [release](https://github.com/asjames18/live-transcriber/releases/latest). If it does not match, do not run the installer.
+The hash should match the value above and the `LiveTranscriber-Setup-2.2.0.zip.sha256` file attached to the [release](https://github.com/asjames18/live-transcriber/releases/latest). If it does not match, do not run the installer.
 
 ## System requirements
 
@@ -99,10 +100,11 @@ Installed copies store transcripts under `%LOCALAPPDATA%\LiveTranscriber\data\tr
 
 Live Transcriber is local-first.
 
-- The server binds to `127.0.0.1` only and rejects requests whose `Host` header is not `127.0.0.1` or `localhost` on the app port.
+- The server binds to `127.0.0.1` only, rejects requests whose `Host` header is not `127.0.0.1` or `localhost` on the app port, and requires the header `X-LiveTranscriber: 1` on every POST, so a web page can't start or stop a recording or change settings.
 - Speech is processed locally with faster-whisper. Audio is not uploaded for transcription.
 - When the Meeting Notetaker is off, nothing is sent off the PC for notes either.
-- When the Meeting Notetaker is on, only transcript **text** is sent to the configured OpenAI-compatible endpoint. Audio is not sent. If the endpoint is unavailable, notes fall back to a local outline with no network call.
+- By default notes are written by a local Ollama model, so nothing leaves the PC. Only if you choose OpenRouter (or turn on the OpenRouter fallback) is transcript **text** sent to it. Audio is never sent. If no model is available, notes fall back to a local outline with no network call.
+- Action items go only to Work To-Do's own local API (`127.0.0.1:48231`).
 - The API key is read from a Windows user environment variable at call time (default name `OPENROUTER_API_KEY`). It is never stored in `settings.json` or logs.
 - Transcripts, exported files, notes, the local log (`transcriber.log`), models and the Edge window profile stay on this PC.
 
@@ -126,17 +128,22 @@ To build the installer zip:
 python packaging\build_dist.py . dist
 ```
 
-This writes `dist\LiveTranscriber-Setup-2.1.0.zip` and `dist\LiveTranscriber-Setup-2.1.0.zip.sha256`. The packager refuses to build if packed files contain API keys or personal strings.
+This writes `dist\LiveTranscriber-Setup-2.2.0.zip` and `dist\LiveTranscriber-Setup-2.2.0.zip.sha256`. The packager refuses to build if packed files contain API keys or personal strings.
 
 Copy `settings.example.json` to `settings.json` if you want a starter config, or let the app create one. Live settings live in `settings.json` (gitignored):
 
 - `vocabulary` — optional names and jargon, comma separated
 - `notetaker.enabled` — Meeting Notetaker on or off (default: on)
 - `notetaker.interval_sec` — auto-refresh interval while recording (default: 180 seconds)
-- `notetaker.base_url` — OpenAI-compatible endpoint (default: `https://openrouter.ai/api/v1`)
-- `notetaker.model` — model name (default: `openrouter/free`)
-- `notetaker.key_env` — **name** of the environment variable that holds the API key (default: `OPENROUTER_API_KEY`)
-- `notetaker.timeout` — request timeout in seconds (default: 60)
+- `language` — speech language: `auto` (English and Spanish, default), `en` or `es`
+- `notetaker.provider` — `ollama` (local, default) or `openrouter`
+- `notetaker.ollama_url` / `ollama_model` / `ollama_fallback_model` — local Ollama (`http://127.0.0.1:11434`, `hermes3:8b`, `qwen2.5:3b`). The app never downloads models and only talks to a local Ollama; it starts `ollama serve` itself if it is installed but not running (`ollama_autostart`)
+- `notetaker.openrouter_fallback` — if local AI fails, try OpenRouter (default: off, because it sends transcript text off the PC)
+- `notetaker.notes_language` — `auto` (same as the transcript), `en` or `es`
+- `notetaker.todo_project` — Work To-Do project for sent tasks (default: its Inbox)
+- `notetaker.base_url` / `model` — OpenRouter endpoint and model (defaults: `https://openrouter.ai/api/v1`, `openrouter/free`)
+- `notetaker.key_env` — **name** of the environment variable that holds the OpenRouter key (default: `OPENROUTER_API_KEY`)
+- `notetaker.timeout` — seconds per AI call (default: 60)
 
 Useful environment variables:
 
@@ -148,7 +155,7 @@ Useful environment variables:
 | `TX_DEVICE` | Set to `cpu` to skip the GPU and load the CPU model immediately |
 | `TX_NO_WINDOW` | Set to `1` to start the server without opening a window |
 
-`test/bench.py` and `test/export_check.py` are optional developer checks.
+`test/test_notes.py` (run `python test/test_notes.py`) tests notes, language, the request header and Work To-Do sending with mock servers. `python transcriber.pyw --self-test` checks packages, devices, the speech model and Ollama; `--notes-test` runs one real notes call. `test/bench.py` and `test/export_check.py` are optional developer checks.
 
 ## Troubleshooting
 

@@ -27,7 +27,7 @@ Requirements: Windows 10 or 11 (64-bit), internet for the first install, a micro
 
 ## Meeting notes (optional)
 
-The Meeting Notetaker can build notes from the transcript text with an OpenAI-compatible service (OpenRouter by default, free models available). Set your key in the Windows user environment variable `OPENROUTER_API_KEY`; it is never saved in the app's files. Without a key, notes fall back to a local outline. Audio is never uploaded.
+The Meeting Notetaker builds notes with a local Ollama model if you have Ollama installed (default `hermes3:8b`; the app never downloads models). Nothing leaves your PC. OpenRouter is optional: turn on its fallback (or choose it) in the notes settings and set your key in the Windows user environment variable `OPENROUTER_API_KEY`; it is never saved in the app's files. With no AI available, notes fall back to a local outline. Audio is never uploaded. Speech language can be Auto-detect (English/Spanish), English or Spanish (Spanish and auto-detect need the large GPU model; the CPU model is English-only).
 
 ## Uninstall
 
